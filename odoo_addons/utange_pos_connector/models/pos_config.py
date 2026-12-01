@@ -285,6 +285,17 @@ class PosConfig(models.Model):
             {'payment_method_ids': [(4, pm.id)]})
         return pm
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        configs = super().create(vals_list)
+        for c in configs:
+            try:
+                with self.env.cr.savepoint():
+                    c._utange_staff_method()  # every new Point of Sale gets "Staff bills"
+            except Exception:
+                pass
+        return configs
+
     def utange_staff_list(self):
         """Odoo POS screen, Staff bills: the employees (the one who closed the last shift first)."""
         self.ensure_one()

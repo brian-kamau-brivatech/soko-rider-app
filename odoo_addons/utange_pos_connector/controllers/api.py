@@ -246,6 +246,12 @@ class UtangePosApi(http.Controller):
         config, _e, _r, bad = self._guard(pin, config_id, need_cashier=False)
         if bad:
             return bad
+        if not config.payment_method_ids.filtered('utange_staff'):
+            try:
+                with request.env.cr.savepoint():
+                    config.sudo()._utange_staff_method()  # a new / reset database: add "Staff bills"
+            except Exception:
+                pass
         session = self._open_session(config)
         products = config._utange_products()
         on_hand = config._utange_available(products, session)
