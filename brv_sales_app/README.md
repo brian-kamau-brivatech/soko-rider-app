@@ -19,6 +19,25 @@ On your Mac (file in Downloads):
 It prints the **developer key**. Point DNS `pos.brvsystems.co.ke` (A record) to the server. Until DNS works, the apps can use
 `http://167.172.53.12:8095` (tap the BRV logo 5 times on the code screen to change the server).
 
+## Odoo systems (BRV Licence > Odoo)
+
+The third section of BRV Licence lists the clients' Odoo systems (the **Remote Instances** of
+Access Timeout Controller on utangevillage) with an ON / OFF switch:
+
+- **OFF now**: users get the lock page with the reason at their next click. The main admin account is never locked.
+- **OFF on a date**: the system works until that day; users see a daily reminder popup from N days before.
+- **ON**: lock removed, any planned switch-off cancelled.
+- Tap a system for its details and **Check now**; pull down (or the refresh button) asks every system for its real state.
+
+The app only talks to BRV Cloud. BRV Cloud calls the small Odoo module **brv_access_hub** on utangevillage
+(key in BRV Cloud's .env as ODOO_HUB_URL / ODOO_HUB_KEY), which uses the controller's saved API keys.
+Install / update on DOCKER-ENGINE-1:
+`curl -fsSL https://raw.githubusercontent.com/brian-kamau-brivatech/soko-rider-app/main/odoo_addons/brv_access_hub_install.sh -o /root/brv_access_hub_install.sh && bash /root/brv_access_hub_install.sh`
+New client system: install "Access Timeout - Client" on its Odoo, set a protection password and generate its
+Remote API Key (Settings > Access Timeout), then BRV Licence > Odoo > **+ System** (name, web address, key).
+The app checks straight away that the system answers to the key. **Remove** takes a system off the list only
+(switch it ON first).
+
 ## Selling to a company (e.g. Company A)
 1. BRV Licence > **+ Company**: name, phone, licence days (e.g. 365), user devices allowed (e.g. 2).
 2. Install **BRV Pos Manager** on the manager's phone and open it (with internet): it shows a code like `MXXX-XXXX-XXXX`.

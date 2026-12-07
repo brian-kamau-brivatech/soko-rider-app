@@ -4,6 +4,7 @@ import '../config.dart';
 import '../fmt.dart';
 import '../net.dart';
 import '../ui.dart';
+import 'odoo_section.dart';
 
 /// BRV Licence: the developer's app, one app for all products, in two sections:
 /// BRV Pos (Manager + Sales devices) and BRV Handheld ETR (KRA eTIMS handhelds).
@@ -23,8 +24,8 @@ class Dev {
   static String server = defaultServer;
   static String key = '';
 
-  static Future<Map<String, dynamic>> call(String method, String path, {Map<String, dynamic>? body}) =>
-      Net.call(server, method, '/dev$path', body: body, headers: {'X-Dev-Key': key});
+  static Future<Map<String, dynamic>> call(String method, String path, {Map<String, dynamic>? body, int timeoutSec = 25}) =>
+      Net.call(server, method, '/dev$path', body: body, headers: {'X-Dev-Key': key}, timeoutSec: timeoutSec);
 }
 
 class _Start extends StatefulWidget {
@@ -120,6 +121,8 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
 
   List<Map<String, dynamic>> get _rows => _all.where((c) => _productOf(c) == _product).toList();
   bool get _etr => _product == 'etr';
+  bool get _odoo => _product == 'odoo';
+  final _odooKey = GlobalKey<OdooSectionState>();
 
   @override
   void initState() {
@@ -189,6 +192,17 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
     }
   }
 
+  Widget _sections() => SegmentedButton<String>(
+            segments: [
+              ButtonSegment(value: 'pos', label: Text('Pos (${_all.where((c) => _productOf(c) == 'pos').length})'), icon: const Icon(Icons.point_of_sale)),
+              ButtonSegment(value: 'etr', label: Text('ETR (${_all.where((c) => _productOf(c) == 'etr').length})'), icon: const Icon(Icons.receipt_long)),
+              const ButtonSegment(value: 'odoo', label: Text('Odoo'), icon: Icon(Icons.power_settings_new)),
+            ],
+            selected: {_product},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => _section(v.first),
+          );
+
   @override
   Widget build(BuildContext context) {
     final q = _q.trim().toLowerCase();
@@ -203,7 +217,7 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WaitingScreen())),
           icon: const Icon(Icons.qr_code_2),
         ),
-        IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        IconButton(onPressed: () => _odoo ? _odooKey.currentState?.load(refresh: true) : _load(), icon: const Icon(Icons.refresh)),
         IconButton(
           onPressed: () async {
             final p = await SharedPreferences.getInstance();
@@ -214,18 +228,13 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
           icon: const Icon(Icons.logout),
         ),
       ]),
-      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_business), label: Text(_etr ? 'ETR company' : 'Company')),
-      body: RefreshIndicator(
+      floatingActionButton: _odoo
+          ? FloatingActionButton.extended(onPressed: () => _odooKey.currentState?.add(), icon: const Icon(Icons.add), label: const Text('System'))
+          : FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add_business), label: Text(_etr ? 'ETR company' : 'Company')),
+      body: _odoo ? OdooSection(key: _odooKey, header: _sections()) : RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 90), children: [
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(value: 'pos', label: Text('BRV Pos (${_all.where((c) => _productOf(c) == 'pos').length})'), icon: const Icon(Icons.point_of_sale)),
-              ButtonSegment(value: 'etr', label: Text('Handheld ETR (${_all.where((c) => _productOf(c) == 'etr').length})'), icon: const Icon(Icons.receipt_long)),
-            ],
-            selected: {_product},
-            onSelectionChanged: (v) => _section(v.first),
-          ),
+          _sections(),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: StatTile(dark: true, value: '${_rows.length}', label: 'Companies', progress: _rows.isEmpty ? 0 : active / _rows.length, note: '$active active')),

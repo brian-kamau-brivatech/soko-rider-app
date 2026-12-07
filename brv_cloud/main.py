@@ -11,6 +11,8 @@ import hmac
 import json
 import os
 import secrets
+import urllib.error
+import urllib.request
 
 import psycopg
 from fastapi import Body, FastAPI, Header, HTTPException
@@ -20,6 +22,9 @@ from psycopg.types.json import Jsonb
 
 DSN = os.environ.get('DATABASE_URL', 'postgresql://brv:brv@localhost:5432/brv_cloud')
 DEV_KEY = os.environ.get('DEV_KEY', '')
+# Odoo systems (BRV Access Hub on the Access Timeout Controller instance). Kept on the server only.
+ODOO_HUB_URL = os.environ.get('ODOO_HUB_URL', '').rstrip('/')
+ODOO_HUB_KEY = os.environ.get('ODOO_HUB_KEY', '')
 PULL_LIMIT = 1500
 
 app = FastAPI(title='BRV Cloud', docs_url=None, redoc_url=None)
@@ -419,6 +424,80 @@ def dev_waiting(x_dev_key: str = Header(None)):
     with db() as c:
         rows = c.execute("SELECT code, app, model, name, last_seen FROM hellos WHERE last_seen > now() - interval '2 days' ORDER BY last_seen DESC LIMIT 50").fetchall()
         return {'ok': True, 'waiting': [{**r, 'last_seen': _iso(r['last_seen'])} for r in rows]}
+
+
+# -----------------------------------------------------------------------------
+# Developer: Odoo systems (switch a client's Odoo off / on through the BRV Access Hub)
+# -----------------------------------------------------------------------------
+def _hub(path, params):
+    if not ODOO_HUB_URL or not ODOO_HUB_KEY:
+        raise HTTPException(503, 'Odoo control is not set up on the server (ODOO_HUB_URL / ODOO_HUB_KEY).')
+    body = json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': params, 'id': 1}).encode()
+    req = urllib.request.Request(ODOO_HUB_URL + path, data=body, method='POST',
+                                 headers={'Content-Type': 'application/json', 'X-BRV-Hub-Key': ODOO_HUB_KEY})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            data = json.loads(r.read().decode() or '{}')
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, 'The Odoo controller answered %s.' % e.code)
+    except Exception:
+        raise HTTPException(502, 'The Odoo controller cannot be reached.')
+    if data.get('error'):
+        msg = (data['error'].get('data') or {}).get('message') or data['error'].get('message') or 'Odoo error'
+        raise HTTPException(502, 'Odoo controller: %s' % msg)
+    res = data.get('result') or {}
+    if res.get('error') == 'unauthorized':
+        raise HTTPException(502, 'The Odoo controller refused the hub key (ODOO_HUB_KEY).')
+    return res
+
+
+@app.get('/api/dev/odoo')
+def dev_odoo(refresh: int = 0, x_dev_key: str = Header(None)):
+    _dev(x_dev_key)
+    res = _hub('/brv_access_hub/instances', {'refresh': bool(refresh)})
+    return {'ok': True, 'instances': res.get('instances', [])}
+
+
+@app.post('/api/dev/odoo')
+def dev_odoo_add(body: dict = Body(...), x_dev_key: str = Header(None)):
+    """{name, url, api_key}: a new client system (its Settings > Access Timeout > Remote API Key)."""
+    _dev(x_dev_key)
+    res = _hub('/brv_access_hub/add', {k: str(body.get(k) or '') for k in ('name', 'url', 'api_key')})
+    if not res.get('ok'):
+        return _err(400, res.get('error') or 'Not added.')
+    return {'ok': True, 'warning': res.get('warning') or '', 'instance': res.get('instance')}
+
+
+@app.delete('/api/dev/odoo/{iid}')
+def dev_odoo_remove(iid: int, x_dev_key: str = Header(None)):
+    _dev(x_dev_key)
+    res = _hub('/brv_access_hub/remove', {'id': iid})
+    if not res.get('ok'):
+        return _err(400, res.get('error') or 'Not removed.')
+    return {'ok': True}
+
+
+@app.post('/api/dev/odoo/{iid}/check')
+def dev_odoo_check(iid: int, x_dev_key: str = Header(None)):
+    _dev(x_dev_key)
+    res = _hub('/brv_access_hub/check', {'id': iid})
+    return {'ok': bool(res.get('ok')), 'error': res.get('error') or '', 'instance': res.get('instance')}
+
+
+@app.post('/api/dev/odoo/{iid}')
+def dev_odoo_switch(iid: int, body: dict = Body(...), x_dev_key: str = Header(None)):
+    """{on: true} switch on; {on: false, reason, message?} off now; {on: false, reason, off_at (ISO), reminder_days} off on a date."""
+    _dev(x_dev_key)
+    if 'on' not in body:
+        return _err(400, 'Say on or off.')
+    params = {'id': iid, 'on': bool(body['on'])}
+    for k in ('reason', 'message', 'off_at', 'reminder_days'):
+        if body.get(k) not in (None, ''):
+            params[k] = body[k]
+    res = _hub('/brv_access_hub/switch', params)
+    if not res.get('ok'):
+        return _err(400, res.get('error') or 'Not switched.', instance=res.get('instance'))
+    return {'ok': True, 'instance': res.get('instance')}
 
 
 @app.get('/api/ping')
