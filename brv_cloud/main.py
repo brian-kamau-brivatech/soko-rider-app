@@ -434,7 +434,8 @@ def _hub(path, params):
         raise HTTPException(503, 'Odoo control is not set up on the server (ODOO_HUB_URL / ODOO_HUB_KEY).')
     body = json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': params, 'id': 1}).encode()
     req = urllib.request.Request(ODOO_HUB_URL + path, data=body, method='POST',
-                                 headers={'Content-Type': 'application/json', 'X-BRV-Hub-Key': ODOO_HUB_KEY})
+                                 headers={'Content-Type': 'application/json', 'X-BRV-Hub-Key': ODOO_HUB_KEY,
+                                          'User-Agent': 'BRV-Cloud/1.0 (curl compatible)'})
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
             data = json.loads(r.read().decode() or '{}')
